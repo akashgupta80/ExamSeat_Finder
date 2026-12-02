@@ -36,13 +36,11 @@ const disclaimerDialog = document.getElementById("disclaimerDialog");
 const closeDisclaimer = document.getElementById("closeDisclaimer");
 const okDisclaimer = document.getElementById("okDisclaimer");
 
-const shiftTimings = {
-    "1": "09:30 AM – 11:00 AM",
-    "2": "11:40 AM – 01:10 PM",
-    "3": "01:50 PM – 03:20 PM",
-    "4": "04:00 PM – 05:30 PM"
-};
 
+const shiftTimings = {
+    "1": "10:00 AM – 01:00 PM",
+    "2": "02:00 PM – 05:00 PM"
+};
 function getShiftNumber(shift) {
     const number = String(shift ?? "").trim().match(/\d+/)?.[0];
     return shiftTimings[number] ? number : null;
@@ -892,21 +890,30 @@ if (searchForm) {
 
         showMessage("Searching for your examination details...", "info");
 
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 15000);
+
         try {
             const response = await fetch(
-                `${API_BASE_URL}/exam-seats?admissionNo=${encodeURIComponent(admissionNo)}`
+                `${API_BASE_URL}/exam-seats?admissionNo=${encodeURIComponent(admissionNo)}`,
+                { signal: controller.signal }
             );
 
             if (!response.ok) {
                 if (response.status === 404) {
-                    throw new Error("Admission number not found.");
+                    throw new Error("No examination records found for this admission number. Please check and try again.");
                 }
 
                 if (response.status === 400) {
                     throw new Error("Please enter a valid admission number.");
                 }
 
-                throw new Error("Unable to search right now. Please try again.");
+                if (response.status === 429) {
+                    throw new Error("Too many search attempts. Please wait a moment and try again.");
+                }
+
+                throw new Error("We're temporarily unable to process your request. Please try again shortly.");
             }
 
             const records = await response.json();
@@ -918,7 +925,6 @@ if (searchForm) {
                 );
                 return;
             }
-
             const currentRecord =
                 records.find(record => !isDebarredRecord(record)) || records[0];
 
@@ -988,30 +994,36 @@ if (searchForm) {
 
             window.scrollTo({ top: 0, behavior: "smooth" });
 
+
         } catch (error) {
             console.error("Search error:", error);
 
-            if (
-                error instanceof TypeError ||
-                String(error.message).includes("Failed to fetch")
-            ) {
+            if (error.name === "AbortError") {
                 showMessage(
-                    "Cannot connect to the server. Please make sure the server is running.",
+                    "Your request is taking longer than expected. Please check your internet connection and try again.",
+                    "error"
+                );
+            } else if (error instanceof TypeError) {
+                showMessage(
+                    "Unable to complete your search. Please check your internet connection and try again.",
                     "error"
                 );
             } else {
-                showMessage(error.message, "error");
+                showMessage(
+                    error.message || "Something went wrong. Please try again.",
+                    "error"
+                );
             }
 
         } finally {
+            clearTimeout(timeoutId);
+
             searchButton.disabled = false;
             searchButton.innerHTML =
                 '<i class="fa-solid fa-magnifying-glass"></i> <span>Find My Seat</span>';
         }
     });
 }
-
-
 if (searchAgainBtn) {
     searchAgainBtn.addEventListener("click", () => {
         if (dashboardView) dashboardView.hidden = true;

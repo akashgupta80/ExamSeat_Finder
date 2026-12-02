@@ -57,7 +57,6 @@ public class ExamSeatController {
         }
 
         String cleaned = admissionNo.trim();
-
         if (!ADMISSION_NO.matcher(cleaned).matches()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -92,24 +91,19 @@ public class ExamSeatController {
                 ))
                 .toList();
     }
-
     private String getExamTime(String shift) {
         if (shift == null) {
             return "Not available";
         }
-
         Matcher matcher = DIGITS.matcher(shift);
-
         if (!matcher.find()) {
             return "Not available";
         }
-
         return switch (matcher.group()) {
-            case "1" -> "09:30 AM - 11:00 AM";
-            case "2" -> "11:40 AM - 01:10 PM";
-            case "3" -> "01:50 PM - 03:20 PM";
-            case "4" -> "04:00 PM - 05:30 PM";
+            case "1" -> "10:00 AM - 01:00 PM";
+            case "2" -> "02:00 PM - 05:00 PM";
             default -> "Not available";
         };
     }
+
 }

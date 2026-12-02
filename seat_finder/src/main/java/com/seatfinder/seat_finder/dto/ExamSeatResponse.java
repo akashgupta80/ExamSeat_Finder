@@ -42,47 +42,36 @@ public class ExamSeatResponse {
         this.semester = semester;
         this.section = section;
     }
-
     public String getStudentName() {
         return studentName;
     }
-
     public String getAdmissionNo() {
         return admissionNo;
     }
-
     public String getRoomNo() {
         return roomNo;
     }
-
     public String getSeatNo() {
         return seatNo;
     }
-
     public String getCourseCode() {
         return courseCode;
     }
-
     public LocalDate getExamDate() {
         return examDate;
     }
-
     public String getShift() {
         return shift;
     }
-
     public String getExamTime() {
         return examTime;
     }
-
     public String getProgram() {
         return program;
     }
-
     public String getSemester() {
         return semester;
     }
-
     public String getSection() {
         return section;
     }
