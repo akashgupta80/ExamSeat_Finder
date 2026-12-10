@@ -347,10 +347,22 @@
             <div>
                 <h2>Terms &amp; Conditions</h2>
                 <span class="terms-updated-badge">
-                    <i class="fa-regular fa-clock"></i> Last updated: 2 December 2026
-                </span>
+            <i class="fa-regular fa-clock"></i> Last updated: <span id="terms-last-updated">10 December 2026</span>
+        </span>
             </div>
         </div>
+        <script>
+            (function () {
+              var el = document.getElementById("terms-last-updated");
+              if (!el) return;
+              el.textContent = new Date().toLocaleDateString("en-GB", {
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+                timeZone: "Asia/Kolkata"
+              });
+            })();
+        </script>
 
         <div class="terms-scroll">
             <p class="terms-intro">
