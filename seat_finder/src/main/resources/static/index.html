@@ -57,13 +57,17 @@
                     <p>Your suggestions help us improve the exam portal.</p>
                 </div>
             </div>
-
             <form id="fbForm" novalidate>
+                <div class="honeypot" aria-hidden="true">
+                    <label for="fbWebsite">Website</label>
+                    <input type="text" id="fbWebsite" name="website" tabindex="-1" autocomplete="off">
+                </div>
+
                 <div class="form-section">
                     <div class="section-label-bar">
-                        <span class="field-label" id="fbRatingTitle">
-                            RATING <span class="required-star">*</span>
-                        </span>
+            <span class="field-label" id="fbRatingTitle">
+                RATING <span class="required-star">*</span>
+            </span>
                         <span id="fbRatingLabel" class="rating-status-text">Select rating</span>
                     </div>
 
@@ -86,7 +90,42 @@
                         <button type="button" class="acc-btn yes" data-value="yes" aria-pressed="false"><i class="fa-solid fa-circle-check"></i> Yes</button>
                         <button type="button" class="acc-btn no" data-value="no" aria-pressed="false"><i class="fa-solid fa-circle-xmark"></i> No</button>
                     </div>
-                    <p class="acc-hint" id="fbAccHint">Sorry about that! Please tell us what was wrong in the comments.</p>
+                    <p class="acc-hint" id="fbAccHint" aria-live="polite">Sorry about that! Please tell us what was wrong below.</p>
+                </div>
+
+                <div id="fbIssueFields" class="issue-fields" hidden>
+                    <div class="form-section">
+            <span class="field-label" id="fbIssueTypeTitle">
+                WHAT WAS WRONG? <span class="required-star">*</span>
+            </span>
+                        <input type="hidden" id="fbIssueType">
+                        <div class="issue-chips" id="fbIssueChips" role="group" aria-labelledby="fbIssueTypeTitle">
+                            <button type="button" class="issue-chip" data-value="wrong_room" aria-pressed="false">Wrong room</button>
+                            <button type="button" class="issue-chip" data-value="wrong_seat" aria-pressed="false">Wrong seat</button>
+                            <button type="button" class="issue-chip" data-value="wrong_date_shift" aria-pressed="false">Wrong date / shift</button>
+                            <button type="button" class="issue-chip" data-value="not_found" aria-pressed="false">Details not found</button>
+                            <button type="button" class="issue-chip" data-value="other" aria-pressed="false">Other</button>
+                        </div>
+                    </div>
+
+                    <div class="form-section">
+                        <label for="fbEmail">EMAIL <span class="required-star">*</span></label>
+                        <div class="inset-input-box">
+                            <input type="email" id="fbEmail" maxlength="120" placeholder="you@example.com" autocomplete="email" inputmode="email">
+                        </div>
+                    </div>
+
+                    <div class="form-section">
+                        <label for="fbAdmission">ADMISSION NUMBER <span class="required-star">*</span></label>
+                        <div class="inset-input-box">
+                            <input type="text" id="fbAdmission" maxlength="40" placeholder="Your admission number" autocomplete="off" autocapitalize="characters" spellcheck="false">
+                        </div>
+                    </div>
+
+                    <p class="fb-note">
+                        <i class="fa-solid fa-lock"></i>
+                        We use these details only to verify and fix your seat issue.
+                    </p>
                 </div>
 
                 <div class="form-section">
@@ -99,7 +138,7 @@
                 </div>
 
                 <div class="form-section">
-                    <label for="fbName">NAME (OPTIONAL)</label>
+                    <label for="fbName" id="fbNameLabel">NAME (OPTIONAL)</label>
                     <div class="inset-input-box">
                         <input type="text" id="fbName" maxlength="80" placeholder="e.g. Your name" autocomplete="name">
                     </div>
@@ -112,6 +151,8 @@
 
                 <p id="fbError" class="feedback-error" role="status" aria-live="polite"></p>
             </form>
+
+
         </div>
 
 

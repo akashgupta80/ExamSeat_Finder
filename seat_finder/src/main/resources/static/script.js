@@ -9,16 +9,23 @@ const API_BASE_URL = isLocalFrontend
     ? "http://localhost:8080/api"
     : "/api";
 
+const HEARTBEAT_MS = 15000;
+const SEARCH_TIMEOUT_MS = 15000;
+
 console.log("Seat Finder API:", API_BASE_URL);
+
 const searchView = document.getElementById("searchView");
 const dashboardView = document.getElementById("dashboardView");
+
 const searchForm = document.getElementById("searchForm");
 const admissionInput = document.getElementById("admissionNo");
 const searchButton = document.getElementById("searchButton");
 const message = document.getElementById("message");
+
 const visitorCount = document.getElementById("visitorCount");
 const onlineCount = document.getElementById("onlineCount");
 const onlineLabel = document.getElementById("onlineLabel");
+
 const searchAgainBtn = document.getElementById("searchAgainBtn");
 const studentNameDisplay = document.getElementById("studentNameDisplay");
 const admissionDisplay = document.getElementById("admissionDisplay");
@@ -29,32 +36,32 @@ const pastExamsContainer = document.getElementById("pastExamsContainer");
 const togglePastExams = document.getElementById("togglePastExams");
 const upcomingCount = document.getElementById("upcomingCount");
 const pastCount = document.getElementById("pastCount");
+
 let currentExamRecords = [];
-
-const disclaimerButton = document.getElementById("disclaimerButton");
-const disclaimerDialog = document.getElementById("disclaimerDialog");
-const closeDisclaimer = document.getElementById("closeDisclaimer");
-const okDisclaimer = document.getElementById("okDisclaimer");
-
+let isPastExamsOpen = false;
+let memoryVisitorId = null;
 
 const shiftTimings = {
     "1": "10:00 AM – 01:00 PM",
     "2": "02:00 PM – 05:00 PM"
 };
-function getShiftNumber(shift) {
-    const number = String(shift ?? "").trim().match(/\d+/)?.[0];
-    return shiftTimings[number] ? number : null;
-}
 
-function formatShift(shift) {
-    const number = getShiftNumber(shift);
-    return number ? `Shift ${number}` : (shift || "Not available");
-}
+const shiftEndTimes = {
+    "1": "13:00:00",
+    "2": "17:00:00"
+};
 
-function getExamTime(shift) {
-    const number = getShiftNumber(shift);
-    return number ? shiftTimings[number] : "Timing unavailable";
-}
+const PROGRAM_BADGE_CLASSES = {
+    regular: "regular-program-details",
+    back: "back-program-details",
+    debarred: "debarred-program-details"
+};
+
+const EXAM_TYPE_PRIORITY = {
+    regular: 1,
+    back: 2,
+    debarred: 3
+};
 
 function getTodayString() {
     const parts = new Intl.DateTimeFormat("en-CA", {
@@ -72,37 +79,13 @@ function getTodayString() {
 }
 
 function getISTTime() {
-    const value = new Intl.DateTimeFormat("en-GB", {
+    return new Intl.DateTimeFormat("en-GB", {
         timeZone: "Asia/Kolkata",
         hour: "2-digit",
         minute: "2-digit",
         second: "2-digit",
         hourCycle: "h23"
     }).format(new Date());
-
-    return value;
-}
-
-function isExamPast(record) {
-    const examDate = dateKey(record);
-
-    if (!examDate) return false;
-
-    const today = getTodayString();
-
-    if (examDate < today) return true;
-    if (examDate > today) return false;
-
-    const shift = getShiftNumber(record.shift);
-    const endTime = shift === "1"
-        ? "13:00:00"
-        : shift === "2"
-            ? "17:00:00"
-            : null;
-
-    if (!endTime) return false;
-
-    return getISTTime() >= endTime;
 }
 
 function normalizeDate(dateValue) {
@@ -122,19 +105,33 @@ function formatDate(dateValue) {
     const day = Number(match[3]);
     const date = new Date(year, month - 1, day);
 
-    if (
-        date.getFullYear() !== year ||
-        date.getMonth() !== month - 1 ||
-        date.getDate() !== day
-    ) {
-        return "Not available";
-    }
+    const isRealDate =
+        date.getFullYear() === year &&
+        date.getMonth() === month - 1 &&
+        date.getDate() === day;
+
+    if (!isRealDate) return "Not available";
 
     return date.toLocaleDateString("en-IN", {
         day: "2-digit",
         month: "short",
         year: "numeric"
     });
+}
+
+function getShiftNumber(shift) {
+    const number = String(shift ?? "").trim().match(/\d+/)?.[0];
+    return shiftTimings[number] ? number : null;
+}
+
+function formatShift(shift) {
+    const number = getShiftNumber(shift);
+    return number ? `Shift ${number}` : (shift || "Not available");
+}
+
+function getExamTime(shift) {
+    const number = getShiftNumber(shift);
+    return number ? shiftTimings[number] : "Timing unavailable";
 }
 
 function showMessage(text, type = "info") {
@@ -165,6 +162,24 @@ function createIcon(classes) {
     return icon;
 }
 
+function generateId() {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+        return window.crypto.randomUUID();
+    }
+
+    if (!window.crypto || !window.crypto.getRandomValues) {
+        throw new Error("Secure random generation is unavailable.");
+    }
+
+    const bytes = new Uint8Array(16);
+    window.crypto.getRandomValues(bytes);
+
+    return Array.from(
+        bytes,
+        byte => byte.toString(16).padStart(2, "0")
+    ).join("");
+}
+
 function getExamType(record) {
     const section = String(record?.section ?? "")
         .trim()
@@ -187,6 +202,22 @@ function dateKey(record) {
 
 function shiftKey(record) {
     return getShiftNumber(record.shift) || "9";
+}
+
+function isExamPast(record) {
+    const examDate = dateKey(record);
+    if (!examDate) return false;
+
+    const today = getTodayString();
+
+    if (examDate < today) return true;
+    if (examDate > today) return false;
+
+    // Exam is today: it is over once the shift end time has passed
+    const endTime = shiftEndTimes[getShiftNumber(record.shift)];
+    if (!endTime) return false;
+
+    return getISTTime() >= endTime;
 }
 
 function updateProgramBadge(currentRecord, allRecords = []) {
@@ -213,19 +244,13 @@ function updateProgramBadge(currentRecord, allRecords = []) {
 
     if (!selectedDate) return;
 
-    const priority = {
-        regular: 1,
-        back: 2,
-        debarred: 3
-    };
-
     const selectedRecords = allRecords.filter(
         record => dateKey(record) === selectedDate
     );
 
     const selectedCategory = selectedRecords
         .map(getExamType)
-        .sort((a, b) => priority[a] - priority[b])[0];
+        .sort((a, b) => EXAM_TYPE_PRIORITY[a] - EXAM_TYPE_PRIORITY[b])[0];
 
     const uniqueBadges = new Map();
 
@@ -237,26 +262,21 @@ function updateProgramBadge(currentRecord, allRecords = []) {
             const semester = String(record.semester || "Not available").trim();
 
             let section = String(record.section || "Not available").trim();
-
             if (type === "back") section = "Back Paper";
             if (type === "debarred") section = "Debr. Exam";
 
-            const key = `${program.toLowerCase()}|${semester.toLowerCase()}|${section.toLowerCase()}`;
+            const key = [program, semester, section]
+                .map(part => part.toLowerCase())
+                .join("|");
 
-            if (uniqueBadges.has(key)) return;
-
-            uniqueBadges.set(key, { program, semester, section });
+            if (!uniqueBadges.has(key)) {
+                uniqueBadges.set(key, { program, semester, section });
+            }
         });
-
-    const classNames = {
-        regular: "regular-program-details",
-        back: "back-program-details",
-        debarred: "debarred-program-details"
-    };
 
     uniqueBadges.forEach(details => {
         const element = document.createElement("div");
-        element.className = classNames[selectedCategory];
+        element.className = PROGRAM_BADGE_CLASSES[selectedCategory];
         element.textContent =
             `${details.program} | ${details.semester} | ${details.section}`;
 
@@ -313,7 +333,6 @@ function createExamCard(record, isPast = false) {
 
     const status = document.createElement("span");
     status.className = "status-chip";
-
     status.append(
         createIcon(isPast ? "fa-solid fa-circle-check" : "fa-solid fa-circle-dot"),
         isPast ? "Completed exam" : "Upcoming exam"
@@ -324,27 +343,19 @@ function createExamCard(record, isPast = false) {
         createTextElement("span", formatDate(record.examDate), "exam-date")
     );
 
-    card.appendChild(header);
-
     const topGrid = document.createElement("div");
     topGrid.className = "exam-grid-top";
-
     topGrid.append(
         createCell("fa-solid fa-building", "Room", record.roomNo || "N/A", "cell-room"),
         createCell("fa-solid fa-chair", "Seat", record.seatNo || "N/A", "cell-seat")
     );
 
-    card.appendChild(topGrid);
-
     const divider = document.createElement("div");
     divider.className = "ticket-divider";
     divider.setAttribute("aria-hidden", "true");
 
-    card.appendChild(divider);
-
     const bottomGrid = document.createElement("div");
     bottomGrid.className = "exam-grid-bottom";
-
     bottomGrid.append(
         createDetail("fa-solid fa-book-open", "Course code", record.courseCode || "N/A"),
         createDetail(
@@ -355,7 +366,7 @@ function createExamCard(record, isPast = false) {
         )
     );
 
-    card.appendChild(bottomGrid);
+    card.append(header, topGrid, divider, bottomGrid);
 
     return card;
 }
@@ -382,7 +393,10 @@ function renderNoUpcomingExamsCard() {
 
 function syncDashboardUi() {
     if (studentAvatar && studentNameDisplay) {
-        const parts = studentNameDisplay.textContent.trim().split(/\s+/).filter(Boolean);
+        const parts = studentNameDisplay.textContent
+            .trim()
+            .split(/\s+/)
+            .filter(Boolean);
 
         studentAvatar.textContent = parts.length === 0
             ? "?"
@@ -392,13 +406,10 @@ function syncDashboardUi() {
             ).toUpperCase();
     }
 
-    const upcomingTotal = upcomingExamContainer
-        ? upcomingExamContainer.querySelectorAll(".exam-card").length
-        : 0;
-
-    const pastTotal = pastExamsContainer
-        ? pastExamsContainer.querySelectorAll(".exam-card").length
-        : 0;
+    const upcomingTotal =
+        upcomingExamContainer?.querySelectorAll(".exam-card").length ?? 0;
+    const pastTotal =
+        pastExamsContainer?.querySelectorAll(".exam-card").length ?? 0;
 
     if (upcomingCount) {
         upcomingCount.textContent = String(upcomingTotal);
@@ -414,9 +425,8 @@ function renderExamRecords() {
     const upcomingExams = currentExamRecords
         .filter(record => !isExamPast(record))
         .sort((a, b) =>
-            (dateKey(a) || "9999-99-99").localeCompare(
-                dateKey(b) || "9999-99-99"
-            ) || shiftKey(a).localeCompare(shiftKey(b))
+            (dateKey(a) || "9999-99-99").localeCompare(dateKey(b) || "9999-99-99") ||
+            shiftKey(a).localeCompare(shiftKey(b))
         );
 
     const pastExams = currentExamRecords
@@ -432,14 +442,10 @@ function renderExamRecords() {
     if (upcomingExamContainer) {
         if (upcomingExams.length > 0) {
             upcomingExams.forEach(record => {
-                upcomingExamContainer.appendChild(
-                    createExamCard(record, false)
-                );
+                upcomingExamContainer.appendChild(createExamCard(record, false));
             });
         } else {
-            upcomingExamContainer.appendChild(
-                renderNoUpcomingExamsCard()
-            );
+            upcomingExamContainer.appendChild(renderNoUpcomingExamsCard());
         }
     }
 
@@ -449,9 +455,7 @@ function renderExamRecords() {
 
     if (pastExamsContainer) {
         pastExams.forEach(record => {
-            pastExamsContainer.appendChild(
-                createExamCard(record, true)
-            );
+            pastExamsContainer.appendChild(createExamCard(record, true));
         });
     }
 
@@ -459,30 +463,47 @@ function renderExamRecords() {
     syncDashboardUi();
 }
 
-// Visitor tracking
-const HEARTBEAT_MS = 15000;
-let memoryVisitorId = null;
+function resetDashboard() {
+    if (dashboardView) dashboardView.hidden = true;
+    if (searchView) searchView.hidden = false;
 
+    if (admissionInput) admissionInput.value = "";
 
-function generateId() {
-    if (window.crypto && typeof window.crypto.randomUUID === "function") {
-        return window.crypto.randomUUID();
+    currentExamRecords = [];
+    upcomingExamContainer?.replaceChildren();
+    pastExamsContainer?.replaceChildren();
+
+    if (togglePastExams) togglePastExams.hidden = true;
+
+    if (programBadge) {
+        programBadge.replaceChildren();
+        programBadge.textContent = "Student Program";
     }
 
-    if (!window.crypto || !window.crypto.getRandomValues) {
-        throw new Error("Secure random generation is unavailable.");
-    }
+    if (studentNameDisplay) studentNameDisplay.textContent = "";
+    if (admissionDisplay) admissionDisplay.textContent = "";
 
-    const bytes = new Uint8Array(16);
-    window.crypto.getRandomValues(bytes);
+    setPastExamsOpen(false);
+    syncDashboardUi();
+    showMessage("");
 
-    return Array.from(
-        bytes,
-        byte => byte.toString(16).padStart(2, "0")
-    ).join("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    admissionInput?.focus();
 }
 
+async function postJson(path, body) {
+    const response = await fetch(`${API_BASE_URL}${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+    });
 
+    if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+    }
+
+    return response.json();
+}
 
 function getVisitorId() {
     const KEY = "seatFinderVisitorId";
@@ -498,6 +519,7 @@ function getVisitorId() {
 
         return id;
     } catch (error) {
+        // localStorage blocked (private mode etc.) - keep ID in memory
         if (!memoryVisitorId) memoryVisitorId = generateId();
 
         return memoryVisitorId;
@@ -505,20 +527,6 @@ function getVisitorId() {
 }
 
 const VISITOR_ID = getVisitorId();
-
-async function postJson(path, body) {
-    const response = await fetch(`${API_BASE_URL}${path}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body)
-    });
-
-    if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-    }
-
-    return response.json();
-}
 
 function showVisitorTotal(count) {
     if (!visitorCount) return;
@@ -563,7 +571,6 @@ async function loadVisitorCount() {
     }
 }
 
-
 async function registerVisit() {
     try {
         const data = await postJson("/visitors/visit", {
@@ -576,7 +583,6 @@ async function registerVisit() {
         await loadVisitorCount();
     }
 }
-
 
 async function sendHeartbeat() {
     if (document.hidden) return;
@@ -603,7 +609,6 @@ function leaveSite() {
             )
         );
     } catch (error) {
-
     }
 }
 
@@ -624,6 +629,191 @@ function startTracking() {
     window.addEventListener("pagehide", leaveSite);
 }
 
+function setPastExamsOpen(open) {
+    isPastExamsOpen = open;
+
+    if (pastExamsContainer) {
+        pastExamsContainer.hidden = !open;
+    }
+
+    if (togglePastExams) {
+        togglePastExams.setAttribute("aria-expanded", String(open));
+    }
+}
+
+togglePastExams?.addEventListener("click", () => {
+    setPastExamsOpen(!isPastExamsOpen);
+});
+
+// Re-check every 30s so an exam moves to "past" when its shift ends
+setInterval(() => {
+    if (dashboardView && !dashboardView.hidden && currentExamRecords.length > 0) {
+        renderExamRecords();
+    }
+}, 30000);
+
+function getSearchErrorMessage(status) {
+    switch (status) {
+        case 404:
+            return "No examination records found for this admission number. Please check and try again.";
+        case 400:
+            return "Please enter a valid admission number.";
+        case 429:
+            return "Too many search attempts. Please wait a moment and try again.";
+        default:
+            return "We're temporarily unable to process your request. Please try again shortly.";
+    }
+}
+
+function showStudentDashboard(records, searchedAdmissionNo) {
+    const currentRecord =
+        records.find(record => !isDebarredRecord(record)) || records[0];
+
+    if (studentNameDisplay) {
+        studentNameDisplay.textContent =
+            currentRecord.studentName || "Student Details";
+    }
+
+    if (admissionDisplay) {
+        admissionDisplay.textContent =
+            currentRecord.admissionNo || searchedAdmissionNo;
+    }
+
+    updateProgramBadge(currentRecord, records);
+
+    currentExamRecords = records;
+    renderExamRecords();
+
+    if (searchView) searchView.hidden = true;
+    if (dashboardView) dashboardView.hidden = false;
+
+    syncDashboardUi();
+    showMessage("");
+
+    window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+async function handleSearch(event) {
+    event.preventDefault();
+
+    if (searchButton.disabled) return;
+
+    const admissionNo = admissionInput.value.trim();
+
+    if (!admissionNo) {
+        showMessage("Please enter your admission number.", "error");
+        admissionInput.focus();
+        return;
+    }
+
+    setPastExamsOpen(false);
+
+    searchButton.disabled = true;
+    searchButton.innerHTML =
+        '<i class="fa-solid fa-spinner fa-spin"></i> <span>Searching...</span>';
+
+    showMessage("Searching for your examination details...", "info");
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), SEARCH_TIMEOUT_MS);
+
+    try {
+        const response = await fetch(
+            `${API_BASE_URL}/exam-seats?admissionNo=${encodeURIComponent(admissionNo)}`,
+            { signal: controller.signal }
+        );
+
+        if (!response.ok) {
+            throw new Error(getSearchErrorMessage(response.status));
+        }
+
+        const records = await response.json();
+
+        if (!Array.isArray(records) || records.length === 0) {
+            showMessage(
+                "No examination records found. Please check your admission number.",
+                "error"
+            );
+            return;
+        }
+
+        showStudentDashboard(records, admissionNo);
+
+    } catch (error) {
+        console.error("Search error:", error);
+
+        if (error.name === "AbortError") {
+            showMessage(
+                "Your request is taking longer than expected. Please check your internet connection and try again.",
+                "error"
+            );
+        } else if (error instanceof TypeError) {
+            showMessage(
+                "Unable to complete your search. Please check your internet connection and try again.",
+                "error"
+            );
+        } else {
+            showMessage(
+                error.message || "Something went wrong. Please try again.",
+                "error"
+            );
+        }
+
+    } finally {
+        clearTimeout(timeoutId);
+
+        searchButton.disabled = false;
+        searchButton.innerHTML =
+            '<i class="fa-solid fa-magnifying-glass"></i> <span>Find My Seat</span>';
+    }
+}
+
+searchForm?.addEventListener("submit", handleSearch);
+searchAgainBtn?.addEventListener("click", resetDashboard);
+
+function setupDialog({ dialog, openButton, closeButtons = [], onOpen }) {
+    if (!dialog) return;
+
+    openButton?.addEventListener("click", () => {
+        dialog.showModal();
+        onOpen?.();
+    });
+
+    closeButtons.forEach(button => {
+        button?.addEventListener("click", () => dialog.close());
+    });
+
+    dialog.addEventListener("click", event => {
+        if (event.target === dialog) dialog.close();
+    });
+}
+
+setupDialog({
+    dialog: document.getElementById("disclaimerDialog"),
+    openButton: document.getElementById("disclaimerButton"),
+    closeButtons: [
+        document.getElementById("closeDisclaimer"),
+        document.getElementById("okDisclaimer")
+    ]
+});
+
+(() => {
+    const dialog = document.getElementById("termsDialog");
+    const scrollBox = dialog?.querySelector(".terms-scroll");
+
+    setupDialog({
+        dialog,
+        openButton: document.getElementById("termsButton"),
+        closeButtons: [
+            document.getElementById("closeTerms"),
+            document.getElementById("okTerms")
+        ],
+        onOpen: () => {
+            if (scrollBox) scrollBox.scrollTop = 0;
+        }
+    });
+})();
+
 (() => {
     "use strict";
 
@@ -640,25 +830,23 @@ function startTracking() {
     const ratingInput = document.getElementById("fbRating");
     const ratingLabel = document.getElementById("fbRatingLabel");
 
-    const accuracyButtons = document.querySelectorAll(
-        "#fbModal .acc-btn"
-    );
+    const accuracyButtons = document.querySelectorAll("#fbModal .acc-btn");
     const accurateInput = document.getElementById("fbAccurate");
     const accuracyHint = document.getElementById("fbAccHint");
 
+    const issueFields = document.getElementById("fbIssueFields");
+    const issueChips = document.querySelectorAll("#fbIssueChips .issue-chip");
+    const issueTypeInput = document.getElementById("fbIssueType");
+    const emailInput = document.getElementById("fbEmail");
+    const fbAdmissionInput = document.getElementById("fbAdmission");
+
     const commentInput = document.getElementById("fbComment");
     const nameInput = document.getElementById("fbName");
+    const nameLabel = document.getElementById("fbNameLabel");
+    const websiteInput = document.getElementById("fbWebsite"); // honeypot
     const errorMessage = document.getElementById("fbError");
 
     const submitButton = form?.querySelector(".feedback-submit");
-
-    const ratingText = {
-        1: "Very Poor",
-        2: "Poor",
-        3: "Average",
-        4: "Good",
-        5: "Excellent"
-    };
 
     if (
         !modal || !openBtn || !closeBtn || !form ||
@@ -669,45 +857,71 @@ function startTracking() {
         return;
     }
 
+    const RATING_TEXT = {
+        1: "Very Poor",
+        2: "Poor",
+        3: "Average",
+        4: "Good",
+        5: "Excellent"
+    };
+
+    const COMMENT_PLACEHOLDER_DEFAULT = "Share your suggestions...";
+    const COMMENT_PLACEHOLDER_ISSUE =
+        "Describe what was wrong, e.g. the room shown was different from the room you were told to go to";
+    const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
     let lastFocusedElement = null;
 
-    function showError(message = "") {
-        if (errorMessage) {
-            errorMessage.textContent = message;
-        }
+    function showError(text = "") {
+        if (errorMessage) errorMessage.textContent = text;
     }
 
     function animateElement(element) {
         element.classList.remove("pop");
-        void element.offsetWidth;
+        void element.offsetWidth; // restart the CSS animation
         element.classList.add("pop");
+    }
+
+    function getSearchContext() {
+        const records = Array.isArray(currentExamRecords) ? currentExamRecords : [];
+        const displayed = admissionDisplay?.textContent?.trim() || "";
+
+        // Ignore the "--" placeholder when nothing has been searched yet
+        const searchedAdmissionNo =
+            records[0]?.admissionNo ||
+            (/^[-\u2013\u2014\s]*$/.test(displayed) ? "" : displayed);
+
+        const examDetails = records
+            .map(record => [
+                normalizeDate(record.examDate) || "no-date",
+                `Shift ${getShiftNumber(record.shift) || record.shift || "?"}`,
+                `Room ${record.roomNo || "?"}`,
+                `Seat ${record.seatNo || "?"}`,
+                record.courseCode || "?"
+            ].join(" | "))
+            .join("; ")
+            .slice(0, 1000);
+
+        return { searchedAdmissionNo, examDetails };
     }
 
     function updateStars(rating, className) {
         stars.forEach(star => {
-            const value = Number(star.dataset.value);
-
-            star.classList.toggle(
-                className,
-                value <= rating
-            );
+            star.classList.toggle(className, Number(star.dataset.value) <= rating);
         });
     }
 
     function setRating(rating) {
         ratingInput.value = String(rating);
-
         updateStars(rating, "active");
 
         if (ratingLabel) {
-            ratingLabel.textContent = ratingText[rating];
+            ratingLabel.textContent = RATING_TEXT[rating];
             animateElement(ratingLabel);
         }
 
         stars.forEach(star => {
-            const value = Number(star.dataset.value);
-
-            if (value <= rating) {
+            if (Number(star.dataset.value) <= rating) {
                 animateElement(star);
             } else {
                 star.classList.remove("pop");
@@ -720,28 +934,38 @@ function startTracking() {
     stars.forEach(star => {
         const rating = Number(star.dataset.value);
 
-        star.addEventListener("click", () => {
-            setRating(rating);
-        });
-
-        star.addEventListener("mouseenter", () => {
-            updateStars(rating, "hover");
-        });
-
-        star.addEventListener("mouseleave", () => {
-            updateStars(0, "hover");
-        });
-
-        star.addEventListener("focus", () => {
-            updateStars(rating, "hover");
-        });
-
-        star.addEventListener("blur", () => {
-            updateStars(0, "hover");
-        });
+        star.addEventListener("click", () => setRating(rating));
+        star.addEventListener("mouseenter", () => updateStars(rating, "hover"));
+        star.addEventListener("mouseleave", () => updateStars(0, "hover"));
+        star.addEventListener("focus", () => updateStars(rating, "hover"));
+        star.addEventListener("blur", () => updateStars(0, "hover"));
     });
 
+    function setIssueType(value) {
+        if (issueTypeInput) issueTypeInput.value = value;
+
+        issueChips.forEach(chip => {
+            const selected = chip.dataset.value === value;
+            chip.classList.toggle("selected", selected);
+            chip.setAttribute("aria-pressed", String(selected));
+        });
+
+        showError();
+    }
+
+    issueChips.forEach(chip => {
+        chip.addEventListener("click", () => setIssueType(chip.dataset.value));
+    });
+
+    function clearIssueFields() {
+        setIssueType("");
+        if (emailInput) emailInput.value = "";
+        if (fbAdmissionInput) fbAdmissionInput.value = "";
+    }
+
     function setAccuracy(value) {
+        const isNo = value === "no";
+
         accurateInput.value = value;
 
         accuracyButtons.forEach(button => {
@@ -757,17 +981,40 @@ function startTracking() {
             }
         });
 
-        if (accuracyHint) {
-            accuracyHint.classList.toggle("show", value === "no");
+        accuracyHint?.classList.toggle("show", isNo);
+
+        if (issueFields) issueFields.hidden = !isNo;
+
+        if (nameLabel) {
+            nameLabel.innerHTML = isNo
+                ? 'NAME <span class="required-star">*</span>'
+                : "NAME (OPTIONAL)";
+        }
+
+        if (nameInput) {
+            nameInput.placeholder = isNo ? "Your full name" : "e.g. Your name";
+        }
+
+        if (commentInput) {
+            commentInput.placeholder = isNo
+                ? COMMENT_PLACEHOLDER_ISSUE
+                : COMMENT_PLACEHOLDER_DEFAULT;
+        }
+
+        if (isNo) {
+            // Prefill from the last search; the student can still edit it
+            if (fbAdmissionInput && !fbAdmissionInput.value.trim()) {
+                fbAdmissionInput.value = getSearchContext().searchedAdmissionNo;
+            }
+        } else {
+            clearIssueFields();
         }
 
         showError();
     }
 
     accuracyButtons.forEach(button => {
-        button.addEventListener("click", () => {
-            setAccuracy(button.dataset.value);
-        });
+        button.addEventListener("click", () => setAccuracy(button.dataset.value));
     });
 
     function resetFeedbackForm() {
@@ -778,26 +1025,26 @@ function startTracking() {
 
         updateStars(0, "active");
         updateStars(0, "hover");
-
-        stars.forEach(star => {
-            star.classList.remove("pop");
-        });
+        stars.forEach(star => star.classList.remove("pop"));
 
         accuracyButtons.forEach(button => {
             button.classList.remove("selected", "pop");
             button.setAttribute("aria-pressed", "false");
         });
 
-        if (ratingLabel) {
-            ratingLabel.textContent = "Select rating";
-        }
+        if (ratingLabel) ratingLabel.textContent = "Select rating";
+        accuracyHint?.classList.remove("show");
 
-        if (accuracyHint) {
-            accuracyHint.classList.remove("show");
-        }
+        clearIssueFields();
+        if (issueFields) issueFields.hidden = true;
+
+        if (nameLabel) nameLabel.textContent = "NAME (OPTIONAL)";
+        if (nameInput) nameInput.placeholder = "e.g. Your name";
+        if (commentInput) commentInput.placeholder = COMMENT_PLACEHOLDER_DEFAULT;
 
         showError();
     }
+
     function openModal(event) {
         event.preventDefault();
 
@@ -810,7 +1057,6 @@ function startTracking() {
 
         modal.classList.add("show");
         modal.setAttribute("aria-hidden", "false");
-
         document.body.style.overflow = "hidden";
 
         closeBtn.focus();
@@ -819,12 +1065,11 @@ function startTracking() {
     function closeModal() {
         modal.classList.remove("show");
         modal.setAttribute("aria-hidden", "true");
-
         document.body.style.overflow = "";
 
-        if (lastFocusedElement) {
-            lastFocusedElement.focus();
-        }
+        lastFocusedElement?.focus();
+
+        // Wait for the fade-out before resetting
         setTimeout(() => {
             formView.hidden = false;
             successView.hidden = true;
@@ -837,44 +1082,100 @@ function startTracking() {
     doneBtn?.addEventListener("click", closeModal);
 
     modal.addEventListener("click", event => {
-        if (event.target === modal) {
+        if (event.target === modal) closeModal();
+    });
+
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && modal.classList.contains("show")) {
             closeModal();
         }
     });
 
-    document.addEventListener("keydown", event => {
-        if (
-            event.key === "Escape" &&
-            modal.classList.contains("show")
-        ) {
-            closeModal();
+    function validateForm(data) {
+        if (data.rating < 1 || data.rating > 5) {
+            return { message: "Please select a star rating." };
         }
-    });
+
+        if (!data.accurate) {
+            return { message: "Please select Yes or No." };
+        }
+
+        if (data.isIssue) {
+            if (!data.issueType) {
+                return { message: "Please select what was wrong." };
+            }
+            if (!data.name) {
+                return { message: "Please enter your name.", focus: nameInput };
+            }
+            if (!data.email) {
+                return { message: "Please enter your email.", focus: emailInput };
+            }
+            if (!EMAIL_PATTERN.test(data.email)) {
+                return { message: "Please enter a valid email address.", focus: emailInput };
+            }
+            if (!data.admissionNo) {
+                return { message: "Please enter your admission number.", focus: fbAdmissionInput };
+            }
+        }
+
+        if (!data.comment) {
+            return {
+                message: data.isIssue
+                    ? "Please describe the seating issue."
+                    : "Please enter your feedback.",
+                focus: commentInput
+            };
+        }
+
+        return null;
+    }
+
+    function buildPayload(data) {
+        const payload = {
+            rating: data.rating,
+            comment: data.comment,
+            name: data.name || null,
+            website: data.website,
+            detailsAccurate: !data.isIssue
+        };
+
+        if (data.isIssue) {
+            const context = getSearchContext();
+
+            payload.issueType = data.issueType;
+            payload.email = data.email;
+            payload.admissionNo = data.admissionNo;
+            payload.searchedAdmissionNo = context.searchedAdmissionNo || null;
+            payload.examDetails = context.examDetails || null;
+        }
+
+        return payload;
+    }
 
     form.addEventListener("submit", async event => {
         event.preventDefault();
 
         if (submitButton.disabled) return;
 
-        const rating = Number(ratingInput.value);
         const accurate = accurateInput.value;
-        const comment = commentInput?.value.trim() || "";
-        const name = nameInput?.value.trim() || "";
-        const website = document.getElementById("fbWebsite")?.value.trim() || "";
 
-        if (rating < 1 || rating > 5) {
-            showError("Please select a star rating.");
-            return;
-        }
+        const data = {
+            rating: Number(ratingInput.value),
+            accurate,
+            isIssue: accurate === "no",
+            comment: commentInput?.value.trim() || "",
+            name: nameInput?.value.trim() || "",
+            website: websiteInput?.value.trim() || "",
+            issueType: issueTypeInput?.value || "",
+            email: emailInput?.value.trim() || "",
+            admissionNo: fbAdmissionInput?.value.trim() || ""
+        };
 
-        if (!accurate) {
-            showError("Please select Yes or No.");
-            return;
-        }
+        const problem = validateForm(data);
 
-        if (!comment) {
-            showError("Please enter your feedback.");
-            commentInput?.focus();
+        if (problem) {
+            showError(problem.message);
+            problem.focus?.focus();
             return;
         }
 
@@ -883,34 +1184,20 @@ function startTracking() {
 
         submitButton.disabled = true;
         submitButton.classList.add("is-loading");
-
-        if (buttonText) {
-            buttonText.textContent = "Submitting...";
-        }
+        if (buttonText) buttonText.textContent = "Submitting...";
 
         showError();
 
         try {
             const response = await fetch(`${API_BASE_URL}/feedback`, {
                 method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    rating: rating,
-                    comment: comment,
-                    name: name || null,
-                    website: website,
-                    detailsAccurate: accurate === "yes"
-                })
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(buildPayload(data))
             });
 
             if (!response.ok) {
                 const serverMessage = await response.text();
-
-                throw new Error(
-                    serverMessage || `Server error: ${response.status}`
-                );
+                throw new Error(serverMessage || `Server error: ${response.status}`);
             }
 
             formView.hidden = true;
@@ -918,240 +1205,51 @@ function startTracking() {
 
         } catch (error) {
             console.error("Feedback submission failed:", error);
-
-            showError(
-                "Unable to submit feedback. Please try again."
-            );
+            showError("Unable to submit feedback. Please try again.");
 
         } finally {
             submitButton.disabled = false;
             submitButton.classList.remove("is-loading");
-
-            if (buttonText) {
-                buttonText.textContent = originalText;
-            }
+            if (buttonText) buttonText.textContent = originalText;
         }
     });
 })();
 
-// Past exams
-let isPastExamsOpen = false;
+(() => {
+    const badge = document.getElementById("programBadge");
+    const MIN_FONT_SIZE = 8;
 
-function setPastExamsOpen(open) {
-    isPastExamsOpen = open;
+    if (!badge) return;
 
-    if (pastExamsContainer) {
-        pastExamsContainer.hidden = !open;
-    }
+    function fitProgramBadges() {
+        // Dashboard is hidden, so width cannot be measured yet
+        if (!badge.parentElement?.clientWidth) return;
 
-    if (togglePastExams) {
-        togglePastExams.setAttribute("aria-expanded", String(open));
-    }
-}
+        badge.querySelectorAll(
+            ".regular-program-details, .back-program-details, .debarred-program-details"
+        ).forEach(element => {
+            element.style.fontSize = "";
 
-if (togglePastExams) {
-    togglePastExams.addEventListener("click", () => {
-        setPastExamsOpen(!isPastExamsOpen);
-    });
-}
+            let size = parseFloat(getComputedStyle(element).fontSize);
 
-setInterval(() => {
-    if (
-        dashboardView &&
-        !dashboardView.hidden &&
-        currentExamRecords.length > 0
-    ) {
-        renderExamRecords();
-    }
-}, 30000);
-
-// Student search
-if (searchForm) {
-    searchForm.addEventListener("submit", async event => {
-        event.preventDefault();
-
-        if (searchButton.disabled) return;
-
-        const admissionNo = admissionInput.value.trim();
-
-        if (!admissionNo) {
-            showMessage("Please enter your admission number.", "error");
-            admissionInput.focus();
-            return;
-        }
-
-        setPastExamsOpen(false);
-
-        searchButton.disabled = true;
-        searchButton.innerHTML =
-            '<i class="fa-solid fa-spinner fa-spin"></i> <span>Searching...</span>';
-
-        showMessage("Searching for your examination details...", "info");
-
-
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 15000);
-
-        try {
-            const response = await fetch(
-                `${API_BASE_URL}/exam-seats?admissionNo=${encodeURIComponent(admissionNo)}`,
-                { signal: controller.signal }
-            );
-
-            if (!response.ok) {
-                if (response.status === 404) {
-                    throw new Error("No examination records found for this admission number. Please check and try again.");
-                }
-
-                if (response.status === 400) {
-                    throw new Error("Please enter a valid admission number.");
-                }
-
-                if (response.status === 429) {
-                    throw new Error("Too many search attempts. Please wait a moment and try again.");
-                }
-
-                throw new Error("We're temporarily unable to process your request. Please try again shortly.");
+            while (element.scrollWidth > element.clientWidth && size > MIN_FONT_SIZE) {
+                size -= 0.5;
+                element.style.fontSize = `${size}px`;
             }
-
-            const records = await response.json();
-
-            if (!Array.isArray(records) || records.length === 0) {
-                showMessage(
-                    "No examination records found. Please check your admission number.",
-                    "error"
-                );
-                return;
-            }
-            const currentRecord =
-                records.find(record => !isDebarredRecord(record)) || records[0];
-
-            if (studentNameDisplay) {
-                studentNameDisplay.textContent =
-                    currentRecord.studentName || "Student Details";
-            }
-
-            if (admissionDisplay) {
-                admissionDisplay.textContent =
-                    currentRecord.admissionNo || admissionNo;
-            }
-
-            updateProgramBadge(currentRecord, records);
-
-            currentExamRecords = records;
-            renderExamRecords();
-
-            if (searchView) searchView.hidden = true;
-            if (dashboardView) dashboardView.hidden = false;
-
-            syncDashboardUi();
-            showMessage("");
-
-            window.scrollTo({ top: 0, behavior: "smooth" });
-
-
-        } catch (error) {
-            console.error("Search error:", error);
-
-            if (error.name === "AbortError") {
-                showMessage(
-                    "Your request is taking longer than expected. Please check your internet connection and try again.",
-                    "error"
-                );
-            } else if (error instanceof TypeError) {
-                showMessage(
-                    "Unable to complete your search. Please check your internet connection and try again.",
-                    "error"
-                );
-            } else {
-                showMessage(
-                    error.message || "Something went wrong. Please try again.",
-                    "error"
-                );
-            }
-
-        } finally {
-            clearTimeout(timeoutId);
-
-            searchButton.disabled = false;
-            searchButton.innerHTML =
-                '<i class="fa-solid fa-magnifying-glass"></i> <span>Find My Seat</span>';
-        }
-    });
-}
-if (searchAgainBtn) {
-    searchAgainBtn.addEventListener("click", () => {
-        if (dashboardView) dashboardView.hidden = true;
-        if (searchView) searchView.hidden = false;
-
-        if (admissionInput) admissionInput.value = "";
-
-        currentExamRecords = [];
-        upcomingExamContainer?.replaceChildren();
-        pastExamsContainer?.replaceChildren();
-
-        if (togglePastExams) togglePastExams.hidden = true;
-
-        if (programBadge) {
-            programBadge.replaceChildren();
-            programBadge.textContent = "Student Program";
-        }
-
-        if (studentNameDisplay) studentNameDisplay.textContent = "";
-        if (admissionDisplay) admissionDisplay.textContent = "";
-
-        setPastExamsOpen(false);
-        syncDashboardUi();
-        showMessage("");
-
-        window.scrollTo({ top: 0, behavior: "smooth" });
-        admissionInput?.focus();
-    });
-}
-
-if (disclaimerButton && disclaimerDialog) {
-    disclaimerButton.addEventListener("click", () => {
-        disclaimerDialog.showModal();
-    });
-}
-
-if (closeDisclaimer && disclaimerDialog) {
-    closeDisclaimer.addEventListener("click", () => {
-        disclaimerDialog.close();
-    });
-}
-if (okDisclaimer && disclaimerDialog) {
-    okDisclaimer.addEventListener("click", () => {
-        disclaimerDialog.close();
-    });
-}
-if (disclaimerDialog) {
-    disclaimerDialog.addEventListener("click", event => {
-        if (event.target === disclaimerDialog) {
-            disclaimerDialog.close();
-        }
-    });
-}
-    (() => {
-        const dialog = document.getElementById("termsDialog");
-        const openBtn = document.getElementById("termsButton");
-        const closeBtn = document.getElementById("closeTerms");
-        const okBtn = document.getElementById("okTerms");
-        const scrollBox = dialog?.querySelector(".terms-scroll");
-
-        if (!dialog || !openBtn) return;
-
-        openBtn.addEventListener("click", () => {
-            dialog.showModal();
-            if (scrollBox) scrollBox.scrollTop = 0;
         });
+    }
 
-        closeBtn?.addEventListener("click", () => dialog.close());
-        okBtn?.addEventListener("click", () => dialog.close());
+    new MutationObserver(fitProgramBadges)
+        .observe(badge, { childList: true });
 
-        dialog.addEventListener("click", event => {
-            if (event.target === dialog) dialog.close();
-        });
-    })();
+    if (dashboardView) {
+        new MutationObserver(fitProgramBadges)
+            .observe(dashboardView, { attributes: true, attributeFilter: ["hidden"] });
+    }
+
+    window.addEventListener("resize", fitProgramBadges);
+    document.fonts?.ready.then(fitProgramBadges);
+})();
+
 loadVisitorCount();
 startTracking();
