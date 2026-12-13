@@ -1,4 +1,3 @@
-
 const isLocalFrontend =
     location.protocol === "file:" ||
     (
@@ -30,6 +29,7 @@ const pastExamsContainer = document.getElementById("pastExamsContainer");
 const togglePastExams = document.getElementById("togglePastExams");
 const upcomingCount = document.getElementById("upcomingCount");
 const pastCount = document.getElementById("pastCount");
+let currentExamRecords = [];
 
 const disclaimerButton = document.getElementById("disclaimerButton");
 const disclaimerDialog = document.getElementById("disclaimerDialog");
@@ -57,12 +57,52 @@ function getExamTime(shift) {
 }
 
 function getTodayString() {
-    const today = new Date();
-    const year = today.getFullYear();
-    const month = String(today.getMonth() + 1).padStart(2, "0");
-    const day = String(today.getDate()).padStart(2, "0");
+    const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Kolkata",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+    }).formatToParts(new Date());
 
-    return `${year}-${month}-${day}`;
+    const values = Object.fromEntries(
+        parts.map(part => [part.type, part.value])
+    );
+
+    return `${values.year}-${values.month}-${values.day}`;
+}
+
+function getISTTime() {
+    const value = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: "h23"
+    }).format(new Date());
+
+    return value;
+}
+
+function isExamPast(record) {
+    const examDate = dateKey(record);
+
+    if (!examDate) return false;
+
+    const today = getTodayString();
+
+    if (examDate < today) return true;
+    if (examDate > today) return false;
+
+    const shift = getShiftNumber(record.shift);
+    const endTime = shift === "1"
+        ? "13:00:00"
+        : shift === "2"
+            ? "17:00:00"
+            : null;
+
+    if (!endTime) return false;
+
+    return getISTTime() >= endTime;
 }
 
 function normalizeDate(dateValue) {
@@ -161,11 +201,10 @@ function updateProgramBadge(currentRecord, allRecords = []) {
 
     if (!Array.isArray(allRecords) || allRecords.length === 0) return;
 
-    const today = getTodayString();
-
     const upcomingDates = allRecords
+        .filter(record => !isExamPast(record))
         .map(dateKey)
-        .filter(date => date && date >= today)
+        .filter(Boolean)
         .sort();
 
     const selectedDate = upcomingDates.length
@@ -369,6 +408,55 @@ function syncDashboardUi() {
     if (pastCount) {
         pastCount.textContent = String(pastTotal);
     }
+}
+
+function renderExamRecords() {
+    const upcomingExams = currentExamRecords
+        .filter(record => !isExamPast(record))
+        .sort((a, b) =>
+            (dateKey(a) || "9999-99-99").localeCompare(
+                dateKey(b) || "9999-99-99"
+            ) || shiftKey(a).localeCompare(shiftKey(b))
+        );
+
+    const pastExams = currentExamRecords
+        .filter(isExamPast)
+        .sort((a, b) =>
+            dateKey(b).localeCompare(dateKey(a)) ||
+            shiftKey(a).localeCompare(shiftKey(b))
+        );
+
+    upcomingExamContainer?.replaceChildren();
+    pastExamsContainer?.replaceChildren();
+
+    if (upcomingExamContainer) {
+        if (upcomingExams.length > 0) {
+            upcomingExams.forEach(record => {
+                upcomingExamContainer.appendChild(
+                    createExamCard(record, false)
+                );
+            });
+        } else {
+            upcomingExamContainer.appendChild(
+                renderNoUpcomingExamsCard()
+            );
+        }
+    }
+
+    if (togglePastExams) {
+        togglePastExams.hidden = pastExams.length === 0;
+    }
+
+    if (pastExamsContainer) {
+        pastExams.forEach(record => {
+            pastExamsContainer.appendChild(
+                createExamCard(record, true)
+            );
+        });
+    }
+
+    setPastExamsOpen(isPastExamsOpen);
+    syncDashboardUi();
 }
 
 // Visitor tracking
@@ -867,6 +955,16 @@ if (togglePastExams) {
     });
 }
 
+setInterval(() => {
+    if (
+        dashboardView &&
+        !dashboardView.hidden &&
+        currentExamRecords.length > 0
+    ) {
+        renderExamRecords();
+    }
+}, 30000);
+
 // Student search
 if (searchForm) {
     searchForm.addEventListener("submit", async event => {
@@ -940,51 +1038,8 @@ if (searchForm) {
 
             updateProgramBadge(currentRecord, records);
 
-            const today = getTodayString();
-
-            const upcomingExams = records
-                .filter(record => !dateKey(record) || dateKey(record) >= today)
-                .sort((a, b) =>
-                    (dateKey(a) || "9999-99-99").localeCompare(
-                        dateKey(b) || "9999-99-99"
-                    ) || shiftKey(a).localeCompare(shiftKey(b))
-                );
-
-            const pastExams = records
-                .filter(record => dateKey(record) && dateKey(record) < today)
-                .sort((a, b) =>
-                    dateKey(b).localeCompare(dateKey(a)) ||
-                    shiftKey(a).localeCompare(shiftKey(b))
-                );
-
-            upcomingExamContainer?.replaceChildren();
-            pastExamsContainer?.replaceChildren();
-
-            if (upcomingExamContainer) {
-                if (upcomingExams.length > 0) {
-                    upcomingExams.forEach(record => {
-                        upcomingExamContainer.appendChild(
-                            createExamCard(record, false)
-                        );
-                    });
-                } else {
-                    upcomingExamContainer.appendChild(
-                        renderNoUpcomingExamsCard()
-                    );
-                }
-            }
-
-            if (togglePastExams) {
-                togglePastExams.hidden = pastExams.length === 0;
-            }
-
-            if (pastExamsContainer) {
-                pastExams.forEach(record => {
-                    pastExamsContainer.appendChild(
-                        createExamCard(record, true)
-                    );
-                });
-            }
+            currentExamRecords = records;
+            renderExamRecords();
 
             if (searchView) searchView.hidden = true;
             if (dashboardView) dashboardView.hidden = false;
@@ -1031,6 +1086,7 @@ if (searchAgainBtn) {
 
         if (admissionInput) admissionInput.value = "";
 
+        currentExamRecords = [];
         upcomingExamContainer?.replaceChildren();
         pastExamsContainer?.replaceChildren();
 
