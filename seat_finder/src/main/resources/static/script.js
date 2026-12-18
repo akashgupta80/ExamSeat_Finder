@@ -691,28 +691,8 @@ function showStudentDashboard(records, searchedAdmissionNo) {
     showMessage("");
 
     window.scrollTo({ top: 0, behavior: "smooth" });
-        maybeShowGoodLuckPopup(records);   // <-- add this line
-    }
 }
-const goodLuckDialog = document.getElementById("goodLuckDialog");
 
-document.getElementById("goodLuckClose")?.addEventListener("click", () => {
-    goodLuckDialog?.close();
-});
-
-goodLuckDialog?.addEventListener("click", event => {
-    if (event.target === goodLuckDialog) goodLuckDialog.close();
-});
-
-function maybeShowGoodLuckPopup(records) {
-    if (!goodLuckDialog || goodLuckDialog.open) return;
-
-    const hasUpcoming = records.some(
-        record => !isExamPast(record) && !isDebarredRecord(record)
-    );
-
-    if (hasUpcoming) goodLuckDialog.showModal();
-}
 async function handleSearch(event) {
     event.preventDefault();
 
