@@ -40,6 +40,8 @@ const pastCount = document.getElementById("pastCount");
 let currentExamRecords = [];
 let isPastExamsOpen = false;
 let memoryVisitorId = null;
+let greetingTimer = null;
+let greetingDialog = null;
 
 const shiftTimings = {
     "1": "10:00 AM – 01:00 PM",
@@ -469,6 +471,7 @@ function resetDashboard() {
 
     if (admissionInput) admissionInput.value = "";
 
+clearTimeout(greetingTimer);
     currentExamRecords = [];
     upcomingExamContainer?.replaceChildren();
     pastExamsContainer?.replaceChildren();
@@ -691,6 +694,7 @@ function showStudentDashboard(records, searchedAdmissionNo) {
     showMessage("");
 
     window.scrollTo({ top: 0, behavior: "smooth" });
+    scheduleExamGreeting();
 }
 
 async function handleSearch(event) {
@@ -813,6 +817,359 @@ setupDialog({
         }
     });
 })();
+
+function showExamGreeting() {
+    if (!greetingDialog) {
+        const style = document.createElement("style");
+
+        style.textContent = `
+            #examGreetingDialog {
+                --eg-well: #e3ebf7;
+                --eg-text: #0f172a;
+                --eg-accent: #0284c7;
+                --eg-inset: inset 5px 5px 11px rgba(163, 177, 206, 0.58), inset -5px -5px 11px #ffffff;
+
+                position: relative;
+                width: min(92vw, 390px);
+                margin: auto;
+                padding: 28px 24px 24px;
+                border: 1px solid rgba(255, 255, 255, 0.9);
+                border-radius: 26px;
+                text-align: center;
+                color: var(--eg-text);
+                font-family: var(--font-ui, "Inter", system-ui, sans-serif);
+                background: linear-gradient(145deg, #f8fbff 0%, #eaf0fa 100%);
+                box-shadow:
+                    0 28px 70px rgba(4, 7, 18, 0.78),
+                    inset 2px 2px 3px #ffffff,
+                    inset -2px -2px 4px rgba(163, 177, 206, 0.42),
+                    0 0 36px -8px rgba(var(--primary-rgb, 99, 102, 241), 0.35);
+                overflow: hidden;
+            }
+
+            #examGreetingDialog[open] {
+                animation: egCardIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+            }
+
+            #examGreetingDialog::backdrop {
+                background: var(--overlay, rgba(5, 8, 20, 0.78));
+                backdrop-filter: blur(8px);
+                animation: egBackdropIn 0.25s ease both;
+            }
+
+            @keyframes egCardIn {
+                from {
+                    opacity: 0;
+                    transform: translateY(18px) scale(0.95);
+                }
+                to {
+                    opacity: 1;
+                    transform: translateY(0) scale(1);
+                }
+            }
+
+            @keyframes egBackdropIn {
+                from { opacity: 0; }
+                to { opacity: 1; }
+            }
+
+            #examGreetingDialog .greeting-rain {
+                position: absolute;
+                inset: 0;
+                overflow: hidden;
+                pointer-events: none;
+                z-index: 0;
+            }
+
+            #examGreetingDialog .greeting-rain-bubble {
+                position: absolute;
+                top: -36px;
+                left: var(--x, 50%);
+                width: var(--size, 22px);
+                height: var(--size, 22px);
+                display: grid;
+                place-items: center;
+                border-radius: 50%;
+                font-size: calc(var(--size, 22px) * 0.56);
+                line-height: 1;
+                background: radial-gradient(circle at 30% 28%, #ffffff 0%, #e0f2fe 62%, #bae6fd 100%);
+                border: 1px solid rgba(255, 255, 255, 0.9);
+                box-shadow:
+                    0 4px 10px rgba(2, 132, 199, 0.16),
+                    inset 1px 1px 2px rgba(255, 255, 255, 0.9);
+                opacity: 0;
+                animation: egEmojiRain var(--dur, 4.4s) linear var(--delay, 0s) infinite;
+            }
+
+            @keyframes egEmojiRain {
+                0% {
+                    opacity: 0;
+                    transform: translate3d(0, -16px, 0) scale(0.75) rotate(-8deg);
+                }
+                14% {
+                    opacity: 0.92;
+                }
+                50% {
+                    transform: translate3d(var(--drift, 10px), 165px, 0) scale(1) rotate(8deg);
+                }
+                86% {
+                    opacity: 0.85;
+                }
+                100% {
+                    opacity: 0;
+                    transform: translate3d(calc(var(--drift, 10px) * -0.5), 360px, 0) scale(0.85) rotate(-6deg);
+                }
+            }
+
+            #examGreetingDialog > :not(.greeting-rain) {
+                position: relative;
+                z-index: 1;
+            }
+
+            #examGreetingDialog .greeting-emoji-wrap {
+                width: 68px;
+                height: 68px;
+                margin: 0 auto 18px;
+                display: grid;
+                place-items: center;
+                border-radius: 22px;
+                font-size: 36px;
+                line-height: 1;
+                background: var(--grad, linear-gradient(135deg, #6366f1 0%, #3b9cf2 55%, #22d3ee 100%));
+                box-shadow:
+                    0 10px 24px rgba(99, 102, 241, 0.38),
+                    0 0 0 5px rgba(255, 255, 255, 0.75),
+                    inset 0 1px 1px rgba(255, 255, 255, 0.45);
+                animation: egEmojiPop 0.5s cubic-bezier(0.2, 1.5, 0.4, 1) both;
+            }
+
+            #examGreetingDialog .greeting-emoji-wrap::after {
+                content: "";
+                position: absolute;
+                inset: -5px;
+                border-radius: 27px;
+                border: 1.5px solid rgba(2, 132, 199, 0.45);
+                animation: egRing 2s ease-out infinite;
+                pointer-events: none;
+            }
+
+            @keyframes egEmojiPop {
+                from {
+                    transform: scale(0.65);
+                    opacity: 0;
+                }
+                to {
+                    transform: scale(1);
+                    opacity: 1;
+                }
+            }
+
+            @keyframes egRing {
+                from {
+                    transform: scale(1);
+                    opacity: 0.7;
+                }
+                to {
+                    transform: scale(1.28);
+                    opacity: 0;
+                }
+            }
+
+            #examGreetingDialog .greeting-box {
+                margin: 0 0 12px;
+                padding: 20px 18px;
+                border-radius: 22px;
+                background: var(--eg-well);
+                box-shadow: var(--eg-inset);
+            }
+
+            #examGreetingDialog h2 {
+                margin: 0;
+                font-family: var(--font-head, "Space Grotesk", "Inter", sans-serif);
+                font-size: clamp(18.5px, 4.8vw, 21.5px);
+                font-weight: 700;
+                line-height: 1.3;
+                letter-spacing: -0.02em;
+                color: var(--eg-text);
+            }
+
+            #examGreetingDialog .greeting-author {
+                margin: 0 4px 20px;
+                padding: 0;
+                border: none;
+                background: none;
+                box-shadow: none;
+                text-align: right;
+                font-family: Georgia, "Times New Roman", serif;
+                font-style: italic;
+                font-size: 15px;
+                font-weight: 600;
+                letter-spacing: 0.02em;
+                color: var(--eg-accent);
+            }
+
+            #examGreetingDialog .greeting-btn {
+                position: relative;
+                overflow: hidden;
+                width: 100%;
+                height: 48px;
+                border: none;
+                border-radius: 16px;
+                font-family: var(--font-head, "Space Grotesk", sans-serif);
+                font-size: 14.5px;
+                font-weight: 700;
+                letter-spacing: 0.01em;
+                color: #fff;
+                background: var(--grad, linear-gradient(135deg, #6366f1 0%, #3b9cf2 55%, #22d3ee 100%));
+                box-shadow:
+                    0 10px 24px rgba(99, 102, 241, 0.36),
+                    inset 0 1px 1px rgba(255, 255, 255, 0.45);
+                cursor: pointer;
+                transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease;
+            }
+
+            #examGreetingDialog .greeting-btn::after {
+                content: "";
+                position: absolute;
+                inset: 0;
+                background: linear-gradient(110deg, transparent 28%, rgba(255, 255, 255, 0.38) 50%, transparent 72%);
+                transform: translateX(-135%);
+            }
+
+            #examGreetingDialog .greeting-btn:active {
+                transform: scale(0.97) translateY(1px);
+            }
+
+            @media (hover: hover) {
+                #examGreetingDialog .greeting-btn:hover {
+                    transform: translateY(-2px);
+                    box-shadow:
+                        0 14px 28px rgba(99, 102, 241, 0.48),
+                        0 0 22px rgba(34, 211, 238, 0.28),
+                        inset 0 1px 1px rgba(255, 255, 255, 0.5);
+                }
+
+                #examGreetingDialog .greeting-btn:hover::after {
+                    transform: translateX(135%);
+                    transition: transform 0.65s ease;
+                }
+            }
+
+            @media (max-width: 480px) {
+                #examGreetingDialog {
+                    width: calc(100vw - 24px);
+                    padding: 24px 18px 20px;
+                    border-radius: 22px;
+                }
+
+                #examGreetingDialog .greeting-rain-bubble {
+                    --size: 18px;
+                }
+
+                #examGreetingDialog .greeting-emoji-wrap {
+                    width: 60px;
+                    height: 60px;
+                    border-radius: 20px;
+                    font-size: 31px;
+                    margin-bottom: 14px;
+                }
+
+                #examGreetingDialog .greeting-box {
+                    padding: 16px 14px;
+                    border-radius: 18px;
+                }
+
+                #examGreetingDialog .greeting-author {
+                    margin-bottom: 18px;
+                    font-size: 14px;
+                }
+
+                #examGreetingDialog .greeting-btn {
+                    height: 46px;
+                    border-radius: 14px;
+                }
+            }
+
+            @media (prefers-reduced-motion: reduce) {
+                #examGreetingDialog[open],
+                #examGreetingDialog::backdrop,
+                #examGreetingDialog .greeting-rain-bubble,
+                #examGreetingDialog .greeting-emoji-wrap,
+                #examGreetingDialog .greeting-emoji-wrap::after {
+                    animation: none !important;
+                }
+            }
+        `;
+
+        document.head.appendChild(style);
+
+        const rainDrops = [
+            { emoji: "😊", x: "7%",  size: "20px", dur: "4.2s", delay: "0s",    drift: "10px" },
+            { emoji: "🙂", x: "19%", size: "16px", dur: "4.9s", delay: "-1.4s", drift: "-9px" },
+            { emoji: "✨", x: "31%", size: "18px", dur: "3.9s", delay: "-2.6s", drift: "8px"  },
+            { emoji: "😊", x: "45%", size: "22px", dur: "5.2s", delay: "-0.8s", drift: "-11px" },
+            { emoji: "🙂", x: "59%", size: "17px", dur: "4.5s", delay: "-3.1s", drift: "12px" },
+            { emoji: "💫", x: "72%", size: "18px", dur: "4.1s", delay: "-1.9s", drift: "-8px" },
+            { emoji: "😊", x: "84%", size: "21px", dur: "4.8s", delay: "-2.2s", drift: "9px"  },
+            { emoji: "🙂", x: "93%", size: "16px", dur: "4.4s", delay: "-3.7s", drift: "-10px" }
+        ];
+
+        const rainHtml = rainDrops
+            .map(
+                d => `<span class="greeting-rain-bubble" style="--x:${d.x};--size:${d.size};--dur:${d.dur};--delay:${d.delay};--drift:${d.drift};">${d.emoji}</span>`
+            )
+            .join("");
+
+        greetingDialog = document.createElement("dialog");
+        greetingDialog.id = "examGreetingDialog";
+
+        greetingDialog.innerHTML = `
+            <div class="greeting-rain" aria-hidden="true">${rainHtml}</div>
+            <div class="greeting-emoji-wrap" aria-hidden="true">😊</div>
+            <div class="greeting-box">
+                <h2>All the best for your upcoming exam!</h2>
+            </div>
+            <p class="greeting-author">— Akash Kumar</p>
+            <button type="button" class="greeting-btn">Thank You</button>
+        `;
+
+        greetingDialog.querySelector(".greeting-btn").addEventListener("click", () => {
+            greetingDialog.close();
+        });
+
+        // The popup can only be closed using the Thank You button.
+        greetingDialog.addEventListener("cancel", event => {
+            event.preventDefault();
+        });
+
+        document.body.appendChild(greetingDialog);
+    }
+
+    if (!greetingDialog.open) {
+        greetingDialog.showModal();
+    }
+}
+
+function scheduleExamGreeting() {
+    clearTimeout(greetingTimer);
+
+    const hasUpcomingExam = currentExamRecords.some(
+        record => !isExamPast(record)
+    );
+
+    if (!hasUpcomingExam) return;
+
+    greetingTimer = setTimeout(() => {
+        const dashboardVisible = dashboardView && !dashboardView.hidden;
+        const stillHasUpcomingExam = currentExamRecords.some(
+            record => !isExamPast(record)
+        );
+
+        if (dashboardVisible && stillHasUpcomingExam) {
+            showExamGreeting();
+        }
+    }, 2000);
+}
 
 (() => {
     "use strict";
