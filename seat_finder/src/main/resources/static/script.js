@@ -1129,7 +1129,7 @@ function showExamGreeting() {
             <div class="greeting-box">
                 <h2>All the best for your upcoming exam!</h2>
             </div>
-            <p class="greeting-author">— Akash Kumar</p>
+            <p class="greeting-author">— Akash</p>
             <button type="button" class="greeting-btn">Thank You</button>
         `;
 
