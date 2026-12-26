@@ -1,4 +1,4 @@
-
+const crypto = require("crypto");
 const pool = require("../../lib/db");
 const {
     allowMethods,
@@ -58,15 +58,18 @@ module.exports = async (req, res) => {
     }
 
     try {
+        const replyToken = crypto.randomUUID();
+
         await pool.execute(
             `INSERT INTO feedback
-             (rating, comment, name, details_accurate, submitted_at)
-             VALUES (?, ?, ?, ?, UTC_TIMESTAMP(6))`,
-            [rating, comment, name || null, detailsAccurate ? 1 : 0]
+             (rating, comment, name, details_accurate, submitted_at, reply_token, reply_seen)
+             VALUES (?, ?, ?, ?, UTC_TIMESTAMP(6), ?, 0)`,
+            [rating, comment, name || null, detailsAccurate ? 1 : 0, replyToken]
         );
 
         return res.status(201).json({
-            message: "Thank you for your feedback."
+            message: "Thank you for your feedback.",
+            replyToken
         });
     } catch (error) {
         return sendServerError(res, error);
