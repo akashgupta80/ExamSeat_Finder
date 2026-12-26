@@ -1556,6 +1556,8 @@ function scheduleExamGreeting() {
                 const serverMessage = await response.text();
                 throw new Error(serverMessage || `Server error: ${response.status}`);
             }
+            const result = await response.json().catch(() => ({}));
+                        saveReplyToken(result.replyToken);
 
             formView.hidden = true;
             successView.hidden = false;
@@ -1607,6 +1609,141 @@ function scheduleExamGreeting() {
     window.addEventListener("resize", fitProgramBadges);
     document.fonts?.ready.then(fitProgramBadges);
 })();
+
+const REPLY_KEY = "seatFinderReplyTokens";
+const replyDialog = document.getElementById("replyDialog");
+const replyChat = replyDialog?.querySelector(".reply-chat");
+const replyText = document.getElementById("replyText");
+const replyComment = document.getElementById("replyComment");
+const replyUserRow = document.getElementById("replyUserRow");
+const replyUserTime = document.getElementById("replyUserTime");
+const replyAdminTime = document.getElementById("replyAdminTime");
+
+let activeReplyToken = null;
+let isCheckingReplies = false;
+
+function getReplyTokens() {
+    try {
+        const list = JSON.parse(localStorage.getItem(REPLY_KEY) || "[]");
+        return Array.isArray(list) ? list.filter((t) => typeof t === "string" && t.trim()) : [];
+    } catch {
+        return [];
+    }
+}
+
+function setReplyTokens(list) {
+    try {
+        localStorage.setItem(REPLY_KEY, JSON.stringify(list.slice(-5)));
+    } catch {
+        // Ignore storage quota / private-mode errors
+    }
+}
+
+function saveReplyToken(token) {
+    if (!token || typeof token !== "string") return;
+    setReplyTokens([...getReplyTokens().filter((t) => t !== token), token]);
+}
+
+function removeReplyToken(token) {
+    setReplyTokens(getReplyTokens().filter((t) => t !== token));
+}
+
+function formatReplyTime(value) {
+    if (!value) return "";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    return date.toLocaleString(undefined, {
+        day: "numeric",
+        month: "short",
+        hour: "numeric",
+        minute: "2-digit"
+    });
+}
+
+function openReplyDialog(token, data) {
+    const comment = (data.comment || "").trim();
+    const reply = (data.reply || "").trim();
+    if (!reply) return false;
+
+    replyComment.textContent = comment;
+    replyUserRow.hidden = !comment;
+    replyText.textContent = reply;
+
+    if (replyUserTime) replyUserTime.textContent = formatReplyTime(data.createdAt || data.commentedAt);
+    if (replyAdminTime) replyAdminTime.textContent = formatReplyTime(data.repliedAt || data.updatedAt);
+
+    if (replyChat) replyChat.scrollTop = 0;
+
+    activeReplyToken = token;
+    replyDialog.showModal();
+    return true;
+}
+
+async function checkForReplies() {
+    if (!replyDialog || replyDialog.open || isCheckingReplies) return;
+    isCheckingReplies = true;
+
+    try {
+        for (const token of getReplyTokens()) {
+            try {
+                const response = await fetch(`${API_BASE_URL}/feedback/reply`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ token })
+                });
+
+                if (response.status === 404 || response.status === 410) {
+                    removeReplyToken(token);
+                    continue;
+                }
+
+                if (!response.ok) continue;
+
+                const data = await response.json();
+                if (openReplyDialog(token, data)) return;
+            } catch {
+                // Network error: stop polling remaining tokens this cycle
+                return;
+            }
+        }
+    } finally {
+        isCheckingReplies = false;
+    }
+}
+
+function closeReplyDialog() {
+    if (replyDialog?.open) replyDialog.close();
+}
+
+document.getElementById("replyClose")?.addEventListener("click", closeReplyDialog);
+document.getElementById("replyCloseIcon")?.addEventListener("click", closeReplyDialog);
+
+// Close when clicking the blurred backdrop outside .reply-card
+replyDialog?.addEventListener("click", (event) => {
+    if (event.target === replyDialog) closeReplyDialog();
+});
+
+replyDialog?.addEventListener("close", () => {
+    if (!activeReplyToken) return;
+
+    const token = activeReplyToken;
+    activeReplyToken = null;
+    removeReplyToken(token);
+
+    fetch(`${API_BASE_URL}/feedback/reply/seen`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+        keepalive: true
+    }).catch(() => {});
+
+    // Wait for the close transition to finish before showing the next queued reply
+    if (getReplyTokens().length > 0) {
+        setTimeout(checkForReplies, 220);
+    }
+});
+
+checkForReplies();
 
 loadVisitorCount();
 startTracking();

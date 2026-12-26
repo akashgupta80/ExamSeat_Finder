@@ -1,4 +1,3 @@
-
 package com.seatfinder.seat_finder.entity;
 
 import jakarta.persistence.*;
@@ -28,6 +27,15 @@ public class Feedback {
             updatable = false
     )
     private LocalDateTime submittedAt;
+
+    @Column(name = "reply_token", length = 64, unique = true)
+    private String replyToken;
+
+    @Column(columnDefinition = "TEXT")
+    private String reply;
+
+    @Column(name = "reply_seen")
+    private Boolean replySeen = false;
 
     public Feedback() {
     }
@@ -62,5 +70,25 @@ public class Feedback {
 
     public LocalDateTime getSubmittedAt() {
         return submittedAt;
+    }
+
+    public String getReplyToken() {
+        return replyToken;
+    }
+
+    public void setReplyToken(String replyToken) {
+        this.replyToken = replyToken;
+    }
+
+    public String getReply() {
+        return reply;
+    }
+
+    public Boolean getReplySeen() {
+        return replySeen;
+    }
+
+    public void setReplySeen(Boolean replySeen) {
+        this.replySeen = replySeen;
     }
 }

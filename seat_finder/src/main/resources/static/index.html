@@ -14,13 +14,13 @@
     <meta property="og:title" content="Exam Seat Finder - Check Your Exam Room &amp; Seat Number">
     <meta property="og:description" content="Enter your admission number to find your exam room, seat number, shift and timing instantly.">
 
-    <link rel="stylesheet" href="style.css?v=13">
+    <link rel="stylesheet" href="style.css?v=16">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
 
-    <script src="script.js?v=10" defer></script>
+    <script src="script.js?v=13" defer></script>
 </head>
 <body>
 
@@ -527,6 +527,42 @@
                 <span>Feedback</span>
             </button>
         </div>
+    </div>
+</dialog>
+<dialog id="replyDialog" class="reply-dialog" aria-labelledby="replyDialogTitle">
+    <div class="reply-card">
+        <header class="reply-head">
+            <span class="reply-head-icon" aria-hidden="true">
+                <i class="fa-regular fa-comments"></i>
+            </span>
+            <div class="reply-head-copy">
+                <h2 id="replyDialogTitle">Reply to your feedback</h2>
+                <p class="reply-subtitle">Exam Seat Finder Support Thread</p>
+            </div>
+        </header>
+
+        <div class="reply-chat" role="log" aria-live="polite">
+            <div class="reply-row reply-row-user" id="replyUserRow">
+                <div class="reply-meta">
+                    <span class="reply-who">You</span>
+                    <time class="reply-time" id="replyUserTime"></time>
+                </div>
+                <div class="reply-bubble reply-bubble-user" id="replyComment"></div>
+            </div>
+
+            <div class="reply-row reply-row-admin">
+                <div class="reply-meta reply-meta-admin">
+                    <span class="reply-badge">Admin</span>
+                    <span class="reply-who">Akash Kumar</span>
+                    <time class="reply-time" id="replyAdminTime"></time>
+                </div>
+                <div class="reply-bubble reply-bubble-admin" id="replyText"></div>
+            </div>
+        </div>
+
+        <footer class="reply-foot">
+            <button type="button" id="replyClose" class="reply-close-btn">Done</button>
+        </footer>
     </div>
 </dialog>
 
